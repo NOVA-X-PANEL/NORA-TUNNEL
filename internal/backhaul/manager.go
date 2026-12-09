@@ -514,20 +514,35 @@ func (m *Manager) ConnectionHealthy() bool {
 							m.UpdatePing(int64(rtt))
 						}
 					}
-					continue
+					// An RTT line is a live heartbeat: the control channel
+					// is up right now. Backhaul logs it only once per
+					// connection (right after the handshake), so it must
+					// count as healthy — otherwise the check goes false
+					// ~2 minutes after every connect and the watchdog
+					// restarts a healthy tunnel in a loop.
+					return true
 				}
 				if strings.Contains(line, "control channel successfully established") ||
 					strings.Contains(line, "control channel established successfully") {
 					return true
 				}
 				if strings.Contains(line, "channel dialer:") ||
+					strings.Contains(line, "control channel has been closed") ||
 					strings.Contains(line, "shutting down client") ||
 					strings.Contains(line, "shutting down server") ||
 					strings.Contains(line, "all workers stopped") {
 					return false
 				}
 			}
-			return false
+			// No marker lines in the last 2 minutes. Backhaul logs the
+			// "established" line only once per connection and RTT only
+			// once per handshake, so a quiet journal is the steady
+			// state of a healthy tunnel — not an outage. The service
+			// is active (checked above) and no error marker appeared,
+			// so report healthy. A real drop always logs a failure
+			// marker (dial errors / channel closed), which is caught
+			// above.
+			return true
 		}
 		return false
 	}
