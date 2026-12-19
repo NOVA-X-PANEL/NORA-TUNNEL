@@ -2674,7 +2674,7 @@
 
         if (pingPeer) {
           if (targetPeer) {
-            pingPeer.innerText = t('ping_peer_dest', { dest: targetLabel, host: `${targetPeer}:${cfg.control_port || 3080}` });
+            pingPeer.innerText = t('ping_peer_dest', { dest: targetLabel, host: targetPeer });
           } else {
             pingPeer.innerText = t('ping_peer_waiting');
           }

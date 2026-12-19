@@ -12,9 +12,11 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"regexp"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/NOVA-X-PANEL/NORA-TUNNEL/internal/backhaul"
@@ -36,6 +38,10 @@ type Server struct {
 	watchdog  *watchdog.Watchdog
 	mux       *http.ServeMux
 	version   string
+
+	pingMu       sync.Mutex
+	lastPingAt   time.Time
+	pingInFlight bool
 }
 
 type ApiResponse struct {
@@ -268,6 +274,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cfg := s.cfgMgr.Get()
+	if cfg.Core != "shadow" {
+		s.maybeMeasurePing(cfg)
+	}
 	var status interface{}
 	if cfg.Core == "shadow" {
 		status = s.shadowMgr.GetStatus()
@@ -697,6 +706,87 @@ func (s *Server) handleSwitchCore(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+var icmpTimePattern = regexp.MustCompile(`time[=<]([0-9]+(?:\.[0-9]+)?)\s*ms`)
+
+// peerTargetIP returns the other server's IP for the configured role.
+func peerTargetIP(cfg config.TunnelConfig) string {
+	target := cfg.IranIP
+	if cfg.Role == "iran" {
+		target = cfg.KharejIP
+	}
+	target = strings.TrimSpace(target)
+	target = strings.TrimPrefix(target, "http://")
+	target = strings.TrimPrefix(target, "https://")
+	return strings.TrimSuffix(target, "/")
+}
+
+// measurePeerLatency measures the real inter-server latency. ICMP is tried
+// first because it works regardless of tunnel mode/role: in Backhaul reverse
+// mode the control listener lives on the Iran side, so dialing the peer's
+// control port from Iran always fails even when the tunnel is healthy.
+// If ICMP is blocked, it falls back to a TCP dial to the peer dashboard port
+// (listening on both sides), and on the kharej side also to the Iran control
+// port, which is where the reverse-mode listener actually is.
+func (s *Server) measurePeerLatency(cfg config.TunnelConfig) (int64, string, error) {
+	targetIP := peerTargetIP(cfg)
+	if targetIP == "" {
+		return 0, "", fmt.Errorf("target peer IP not configured yet")
+	}
+	if out, err := exec.Command("ping", "-n", "-c", "1", "-W", "2", targetIP).CombinedOutput(); err == nil {
+		if m := icmpTimePattern.FindStringSubmatch(string(out)); len(m) == 2 {
+			if value, parseErr := strconv.ParseFloat(m[1], 64); parseErr == nil {
+				return int64(value + 0.5), "icmp", nil
+			}
+		}
+	}
+	webPort := s.cfgMgr.GetAppConfig().WebPort
+	if webPort <= 0 {
+		webPort = 7777
+	}
+	ports := []int{webPort}
+	if cfg.Role == "kharej" && cfg.ControlPort > 0 && cfg.ControlPort != webPort {
+		ports = append(ports, cfg.ControlPort)
+	}
+	var lastErr error
+	for _, port := range ports {
+		start := time.Now()
+		conn, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", targetIP, port), 3*time.Second)
+		if err == nil {
+			_ = conn.Close()
+			return time.Since(start).Milliseconds(), "tcp", nil
+		}
+		lastErr = err
+	}
+	return 0, "", fmt.Errorf("could not reach peer %s (ICMP and TCP failed): %v", targetIP, lastErr)
+}
+
+// maybeMeasurePing refreshes the stored ping in the background at most every
+// 15 seconds so the dashboard card shows a live value even when the watchdog
+// (which also measures latency) is disabled.
+func (s *Server) maybeMeasurePing(cfg config.TunnelConfig) {
+	if peerTargetIP(cfg) == "" {
+		return
+	}
+	s.pingMu.Lock()
+	if s.pingInFlight || time.Since(s.lastPingAt) < 15*time.Second {
+		s.pingMu.Unlock()
+		return
+	}
+	s.pingInFlight = true
+	s.lastPingAt = time.Now()
+	s.pingMu.Unlock()
+	go func() {
+		defer func() {
+			s.pingMu.Lock()
+			s.pingInFlight = false
+			s.pingMu.Unlock()
+		}()
+		if latencyMs, _, err := s.measurePeerLatency(cfg); err == nil && latencyMs > 0 {
+			s.bhMgr.UpdatePing(latencyMs)
+		}
+	}()
+}
+
 func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgMgr.Get()
 	if cfg.Core == "shadow" {
@@ -711,31 +801,16 @@ func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 		s.jsonResponse(w, false, "Shadow RTT is measured from the Iran client after the SSH session is established", nil)
 		return
 	}
-	targetIP := cfg.IranIP
-	if cfg.Role == "iran" {
-		targetIP = cfg.KharejIP
-	}
-
-	if targetIP == "" {
-		s.jsonResponse(w, false, "Target peer IP not configured yet", nil)
-		return
-	}
-
-	start := time.Now()
-	conn, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", targetIP, cfg.ControlPort), 3*time.Second)
+	latencyMs, method, err := s.measurePeerLatency(cfg)
 	if err != nil {
-		// Try pinging ICMP or fallback
-		s.jsonResponse(w, false, "Could not reach peer control port: "+err.Error(), nil)
+		s.jsonResponse(w, false, err.Error(), nil)
 		return
 	}
-	conn.Close()
-	latencyMs := int64(time.Since(start).Milliseconds())
-
 	s.bhMgr.UpdatePing(latencyMs)
-
 	s.jsonResponse(w, true, "Ping success", map[string]interface{}{
 		"latency_ms": latencyMs,
-		"target":     targetIP,
+		"target":     peerTargetIP(cfg),
+		"method":     method,
 	})
 }
 

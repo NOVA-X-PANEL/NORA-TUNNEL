@@ -21,7 +21,7 @@ import (
 )
 
 var (
-	Version   = "1.6.8"
+	Version   = "1.6.9"
 	BuildDate = ""
 )
 
