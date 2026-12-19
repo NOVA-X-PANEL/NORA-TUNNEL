@@ -64,6 +64,7 @@ func getOrCreateHostKey(keyPath string) (ssh.Signer, error) {
 }
 
 type Server struct {
+	tcpOnlyPort uint16
 	listener net.Listener
 	token    string
 	closing  chan struct{}
@@ -133,12 +134,18 @@ func (s *Server) acceptLoop(config *ssh.ServerConfig) {
 }
 
 func (s *Server) handleConn(conn net.Conn, config *ssh.ServerConfig) {
+	if s.tcpOnlyPort != 0 {
+		_ = conn.SetDeadline(time.Now().Add(12 * time.Second))
+	}
 	sshConn, chans, reqs, err := ssh.NewServerConn(conn, config)
 	if err != nil {
 		_ = conn.Close()
 		return
 	}
 	defer sshConn.Close()
+	if s.tcpOnlyPort != 0 {
+		_ = conn.SetDeadline(time.Time{})
+	}
 
 	// Discard global requests except keepalive
 	go func() {
@@ -156,6 +163,10 @@ func (s *Server) handleConn(conn net.Conn, config *ssh.ServerConfig) {
 		case "direct-tcpip":
 			go s.handleDirectTCPIP(newChan)
 		case "nora-udp":
+			if s.tcpOnlyPort != 0 {
+				_ = newChan.Reject(ssh.Prohibited, "TCP only")
+				continue
+			}
 			go s.handleNoraUDP(newChan)
 		default:
 			_ = newChan.Reject(ssh.UnknownChannelType, "unsupported channel type")
@@ -170,6 +181,10 @@ func (s *Server) handleDirectTCPIP(newChan ssh.NewChannel) {
 		return
 	}
 
+	if s.tcpOnlyPort != 0 && payload.DestPort != uint32(s.tcpOnlyPort) {
+		_ = newChan.Reject(ssh.Prohibited, "port not allowed")
+		return
+	}
 	target := fmt.Sprintf("127.0.0.1:%d", payload.DestPort)
 	destConn, err := net.DialTimeout("tcp", target, 5*time.Second)
 	if err != nil {
