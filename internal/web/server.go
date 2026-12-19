@@ -869,10 +869,13 @@ func (s *Server) handleWatchdogToggle(w http.ResponseWriter, r *http.Request) {
 		Enabled bool `json:"enabled"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
-	s.watchdog.SetEnabled(req.Enabled)
+	if err := s.watchdog.SetEnabled(req.Enabled); err != nil {
+		s.jsonResponse(w, false, "خطا در ذخیره تنظیم محافظ خودکار: "+err.Error(), nil)
+		return
+	}
 	msg := "محافظ خودکار تانل فعال شد"
 	if !req.Enabled {
-		msg = "محافظ خودکار تانل موقتاً غیرفعال شد"
+		msg = "محافظ خودکار تانل غیرفعال شد"
 	}
 	s.jsonResponse(w, true, msg, s.watchdog.GetStatus())
 }

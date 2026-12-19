@@ -70,16 +70,21 @@ type Watchdog struct {
 
 func NewWatchdog(cfgMgr *config.Manager, bhMgr *backhaul.Manager, shadowMgr *shadow.Manager) *Watchdog {
 	ctx, cancel := context.WithCancel(context.Background())
+	enabled := cfgMgr.GetAppConfig().WatchdogEnabled
+	lastMessage := "محافظ خودکار غیرفعال است"
+	if enabled {
+		lastMessage = "سامانه محافظ خودکار نورا فعال است"
+	}
 	return &Watchdog{
 		cfgMgr:           cfgMgr,
 		bhMgr:            bhMgr,
 		shadowMgr:        shadowMgr,
-		enabled:          true,
+		enabled:          enabled,
 		failureThreshold: 4, // 4 failures * 6s = 24 seconds of confirmed persistent outage
 		checkInterval:    6 * time.Second,
 		cooldown:         25 * time.Second,
 		lastPingMs:       -1,
-		lastMessage:      "سامانه محافظ خودکار نورا فعال است",
+		lastMessage:      lastMessage,
 		ctx:              ctx,
 		cancel:           cancel,
 	}
@@ -97,15 +102,22 @@ func (w *Watchdog) Stop() {
 	}
 }
 
-func (w *Watchdog) SetEnabled(enabled bool) {
+func (w *Watchdog) SetEnabled(enabled bool) error {
+	if err := w.cfgMgr.UpdateApp(func(c *config.AppConfig) {
+		c.WatchdogEnabled = enabled
+	}); err != nil {
+		return err
+	}
+
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.enabled = enabled
 	if enabled {
 		w.lastMessage = "محافظ خودکار فعال شد"
 	} else {
-		w.lastMessage = "محافظ خودکار موقتاً غیرفعال شد"
+		w.lastMessage = "محافظ خودکار غیرفعال شد"
 	}
+	return nil
 }
 
 func (w *Watchdog) GetTelegramStatus() TelegramStatus {

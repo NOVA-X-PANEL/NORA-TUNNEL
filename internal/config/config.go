@@ -12,30 +12,34 @@ import (
 
 type TunnelConfig struct {
 	Enabled        bool     `json:"enabled"`
-	Core           string   `json:"core"`           // "backhaul" or "shadow" (default "backhaul")
-	Mode           string   `json:"mode"`           // "reverse" or "direct"
-	Role           string   `json:"role"`           // "kharej" or "iran"
-	Transport      string   `json:"transport"`      // "udp+tcp", "tcp", "tcpmux", "ws", "wsmux"
-	ControlPort    int      `json:"control_port"`   // default 3080
+	Core           string   `json:"core"`         // "backhaul" or "shadow" (default "backhaul")
+	Mode           string   `json:"mode"`         // "reverse" or "direct"
+	Role           string   `json:"role"`         // "kharej" or "iran"
+	Transport      string   `json:"transport"`    // "udp+tcp", "tcp", "tcpmux", "ws", "wsmux"
+	ControlPort    int      `json:"control_port"` // default 3080
 	IranIP         string   `json:"iran_ip"`
 	KharejIP       string   `json:"kharej_ip"`
 	Token          string   `json:"token"`
-	Ports          []string `json:"ports"`          // e.g. ["443", "2053", "2083", "8080"]
+	Ports          []string `json:"ports"` // e.g. ["443", "2053", "2083", "8080"]
 	ConnectionHash string   `json:"connection_hash"`
 	PeerSyncSecret string   `json:"sync_secret"`
 }
 
 type AppConfig struct {
-	WebPort      int       `json:"web_port"`
-	Username     string    `json:"username"`
-	Password     string    `json:"password"`
-	SecretKey    string    `json:"secret_key"`
-	TelegramBotToken string  `json:"telegram_bot_token,omitempty"`
-	TelegramChatID   string  `json:"telegram_chat_id,omitempty"`
-	TelegramEnabled  bool    `json:"telegram_enabled,omitempty"`
-	Tunnel       TunnelConfig `json:"tunnel"`
-	ConfigPath   string       `json:"-"`
-	mu           sync.RWMutex `json:"-"`
+	WebPort          int    `json:"web_port"`
+	Username         string `json:"username"`
+	Password         string `json:"password"`
+	SecretKey        string `json:"secret_key"`
+	TelegramBotToken string `json:"telegram_bot_token,omitempty"`
+	TelegramChatID   string `json:"telegram_chat_id,omitempty"`
+	TelegramEnabled  bool   `json:"telegram_enabled,omitempty"`
+	// WatchdogEnabled is persisted so the dashboard toggle survives restarts.
+	// It defaults to false for both new installs and configs created before
+	// this field existed.
+	WatchdogEnabled bool         `json:"watchdog_enabled"`
+	Tunnel          TunnelConfig `json:"tunnel"`
+	ConfigPath      string       `json:"-"`
+	mu              sync.RWMutex `json:"-"`
 }
 
 type Manager struct {
@@ -59,10 +63,11 @@ func GenerateRandomSecret(n int) string {
 
 func DefaultConfig() *AppConfig {
 	return &AppConfig{
-		WebPort:   7777,
-		Username:  "admin",
-		Password:  "admin",
-		SecretKey: randomHex(16),
+		WebPort:         7777,
+		Username:        "admin",
+		Password:        "admin",
+		SecretKey:       randomHex(16),
+		WatchdogEnabled: false,
 		Tunnel: TunnelConfig{
 			Enabled:        false,
 			Core:           "backhaul",

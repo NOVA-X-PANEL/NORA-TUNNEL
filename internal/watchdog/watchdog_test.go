@@ -2,6 +2,7 @@ package watchdog
 
 import (
 	"net"
+	"path/filepath"
 	"testing"
 
 	"github.com/NOVA-X-PANEL/NORA-TUNNEL/internal/backhaul"
@@ -73,6 +74,7 @@ func TestWatchdogProbeFailure(t *testing.T) {
 
 func TestWatchdogStatus(t *testing.T) {
 	appCfg := config.DefaultConfig()
+	appCfg.ConfigPath = filepath.Join(t.TempDir(), "config.json")
 	appCfg.Tunnel = config.TunnelConfig{
 		Enabled:     true,
 		Role:        "kharej",
@@ -89,8 +91,8 @@ func TestWatchdogStatus(t *testing.T) {
 	defer wd.Stop()
 
 	st := wd.GetStatus()
-	if !st.Enabled {
-		t.Errorf("Expected watchdog enabled by default")
+	if st.Enabled {
+		t.Errorf("Expected watchdog disabled by default")
 	}
 	if !st.Active {
 		t.Errorf("Expected watchdog active when tunnel is configured")
@@ -99,9 +101,31 @@ func TestWatchdogStatus(t *testing.T) {
 		t.Errorf("Expected failure threshold 4, got %d", st.FailureThreshold)
 	}
 
-	wd.SetEnabled(false)
-	st2 := wd.GetStatus()
-	if st2.Enabled {
+	if err := wd.SetEnabled(true); err != nil {
+		t.Fatalf("SetEnabled(true) failed: %v", err)
+	}
+	if !wd.GetStatus().Enabled {
+		t.Errorf("Expected watchdog enabled after SetEnabled(true)")
+	}
+	reloaded, err := config.LoadConfig(appCfg.ConfigPath)
+	if err != nil {
+		t.Fatalf("LoadConfig after enabling watchdog failed: %v", err)
+	}
+	if !reloaded.WatchdogEnabled {
+		t.Errorf("Expected watchdog_enabled=true to persist in config")
+	}
+
+	if err := wd.SetEnabled(false); err != nil {
+		t.Fatalf("SetEnabled(false) failed: %v", err)
+	}
+	if wd.GetStatus().Enabled {
 		t.Errorf("Expected watchdog disabled after SetEnabled(false)")
+	}
+	reloaded, err = config.LoadConfig(appCfg.ConfigPath)
+	if err != nil {
+		t.Fatalf("LoadConfig after disabling watchdog failed: %v", err)
+	}
+	if reloaded.WatchdogEnabled {
+		t.Errorf("Expected watchdog_enabled=false to persist in config")
 	}
 }
