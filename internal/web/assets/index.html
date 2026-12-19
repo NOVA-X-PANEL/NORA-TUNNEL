@@ -2672,6 +2672,11 @@
           }
         }
 
+        const flowKharej = document.getElementById('flow-kharej');
+        if (flowKharej && obj.peer_country && obj.peer_country.name_fa) {
+          flowKharej.innerText = (obj.peer_country.flag || '🌐') + ' ' + obj.peer_country.name_fa;
+        }
+
         if (pingPeer) {
           if (targetPeer) {
             pingPeer.innerText = t('ping_peer_dest', { dest: targetLabel, host: targetPeer });
@@ -3480,7 +3485,7 @@
       flow.className = 'tunnel-flow'; flow.id = 'tunnel-flow';
       flow.innerHTML = '<span class="node">🇮🇷 ایران</span><div class="track">' +
         '<span class="packet"></span><span class="packet"></span><span class="packet"></span><span class="packet"></span></div>' +
-        '<span class="node">🇹🇷 ترکیه</span>';
+        '<span class="node" id="flow-kharej">🌐 سرور خارج</span>';
       sub.parentNode.insertBefore(flow, sub.nextSibling);
     }
     function syncFlow() {

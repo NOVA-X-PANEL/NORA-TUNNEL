@@ -42,6 +42,17 @@ type Server struct {
 	pingMu       sync.Mutex
 	lastPingAt   time.Time
 	pingInFlight bool
+
+	geoMu       sync.Mutex
+	geoCache    map[string]peerCountry
+	geoInFlight map[string]bool
+}
+
+type peerCountry struct {
+	IP     string `json:"ip"`
+	Code   string `json:"code"`
+	NameFa string `json:"name_fa"`
+	Flag   string `json:"flag"`
 }
 
 type ApiResponse struct {
@@ -285,6 +296,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := map[string]interface{}{
+		"peer_country": s.kharejCountry(cfg),
 		"version":  s.version,
 		"config":   cfg,
 		"status":   status,
@@ -812,6 +824,87 @@ func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 		"target":     peerTargetIP(cfg),
 		"method":     method,
 	})
+}
+
+
+// countryNamesFa maps ISO country codes to Persian names for common server
+// locations; unknown codes fall back to the GeoIP English name.
+var countryNamesFa = map[string]string{
+	"TR": "ترکیه", "DE": "آلمان", "NL": "هلند", "FI": "فنلاند", "FR": "فرانسه",
+	"GB": "انگلستان", "US": "آمریکا", "CA": "کانادا", "AE": "امارات", "QA": "قطر",
+	"SG": "سنگاپور", "JP": "ژاپن", "KR": "کره جنوبی", "IN": "هند", "RU": "روسیه",
+	"SE": "سوئد", "NO": "نروژ", "DK": "دانمارک", "CH": "سوئیس", "AT": "اتریش",
+	"PL": "لهستان", "CZ": "چک", "ES": "اسپانیا", "IT": "ایتالیا", "PT": "پرتغال",
+	"IE": "ایرلند", "BE": "بلژیک", "LU": "لوکزامبورگ", "EE": "استونی", "LV": "لتونی",
+	"LT": "لیتوانی", "RO": "رومانی", "BG": "بلغارستان", "GR": "یونان", "HU": "مجارستان",
+	"UA": "اوکراین", "KZ": "قزاقستان", "GE": "گرجستان", "AM": "ارمنستان", "AZ": "آذربایجان",
+	"IQ": "عراق", "OM": "عمان", "KW": "کویت", "SA": "عربستان", "BH": "بحرین",
+	"HK": "هنگ‌کنگ", "TW": "تایوان", "AU": "استرالیا", "NZ": "نیوزیلند", "BR": "برزیل",
+	"ZA": "آفریقای جنوبی", "EG": "مصر", "IL": "اسرائیل", "CY": "قبرس", "IS": "ایسلند",
+	"IR": "ایران",
+}
+
+func flagEmoji(code string) string {
+	if len(code) != 2 {
+		return "🌐"
+	}
+	code = strings.ToUpper(code)
+	return string(rune(0x1F1E6+int(code[0]-'A'))) + string(rune(0x1F1E6+int(code[1]-'A')))
+}
+
+// kharejCountry resolves the foreign server's country from its IP via a
+// cached GeoIP lookup. It never blocks the dashboard: until the lookup
+// finishes (or if it fails) it returns the neutral fallback.
+func (s *Server) kharejCountry(cfg config.TunnelConfig) peerCountry {
+	ip := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(cfg.KharejIP), "http://"), "https://"), "/")
+	fallback := peerCountry{IP: ip, NameFa: "سرور خارج", Flag: "🌐"}
+	if ip == "" {
+		return fallback
+	}
+	s.geoMu.Lock()
+	if s.geoCache == nil {
+		s.geoCache = map[string]peerCountry{}
+		s.geoInFlight = map[string]bool{}
+	}
+	if cached, ok := s.geoCache[ip]; ok {
+		s.geoMu.Unlock()
+		return cached
+	}
+	if !s.geoInFlight[ip] {
+		s.geoInFlight[ip] = true
+		go s.lookupCountry(ip)
+	}
+	s.geoMu.Unlock()
+	return fallback
+}
+
+func (s *Server) lookupCountry(ip string) {
+	defer func() {
+		s.geoMu.Lock()
+		delete(s.geoInFlight, ip)
+		s.geoMu.Unlock()
+	}()
+	client := &http.Client{Timeout: 4 * time.Second}
+	resp, err := client.Get("http://ip-api.com/json/" + ip + "?fields=status,country,countryCode")
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	var body struct {
+		Status      string `json:"status"`
+		Country     string `json:"country"`
+		CountryCode string `json:"countryCode"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&body) != nil || body.Status != "success" || body.CountryCode == "" {
+		return
+	}
+	name := countryNamesFa[strings.ToUpper(body.CountryCode)]
+	if name == "" {
+		name = body.Country
+	}
+	s.geoMu.Lock()
+	s.geoCache[ip] = peerCountry{IP: ip, Code: strings.ToUpper(body.CountryCode), NameFa: name, Flag: flagEmoji(body.CountryCode)}
+	s.geoMu.Unlock()
 }
 
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
