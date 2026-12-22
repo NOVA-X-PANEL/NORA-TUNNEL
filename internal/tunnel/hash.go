@@ -19,7 +19,7 @@ type ConnectionPayload struct {
 	Core        string   `json:"core,omitempty"`   // "backhaul" or "shadow"
 	Mode        string   `json:"mode"`             // "reverse" or "direct"
 	Transport   string   `json:"transport"`    // "tcpmux", "tcp", "ws", "wss"
-	ControlPort int      `json:"control_port"` // e.g. 3080
+	ControlPort int      `json:"control_port"` // e.g. 443
 	IranIP      string   `json:"iran_ip"`
 	KharejIP    string   `json:"kharej_ip,omitempty"`
 	Token       string   `json:"token"`
@@ -35,7 +35,7 @@ func GenerateHash(t config.TunnelConfig) (string, error) {
 		t.Transport = "udp+tcp"
 	}
 	if t.ControlPort == 0 {
-		t.ControlPort = 3080
+		t.ControlPort = config.DefaultControlPort
 	}
 	core := t.Core
 	if core == "" {
@@ -183,7 +183,7 @@ func ParseHash(hashStr string) (*ConnectionPayload, error) {
 		return nil, errors.New("invalid mode in hash (must be 'reverse' or 'direct')")
 	}
 	if payload.ControlPort <= 0 || payload.ControlPort > 65535 {
-		payload.ControlPort = 3080
+		payload.ControlPort = config.DefaultControlPort
 	}
 	if payload.Transport == "" {
 		payload.Transport = "udp+tcp"

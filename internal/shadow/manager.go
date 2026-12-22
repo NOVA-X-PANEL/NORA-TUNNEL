@@ -51,7 +51,7 @@ func (m *Manager) Start(cfg config.TunnelConfig) error {
 
 	ctrlPort := cfg.ControlPort
 	if ctrlPort == 0 {
-		ctrlPort = 3080
+		ctrlPort = config.DefaultControlPort
 	}
 
 	// Reverse mode: Kharej is the SSH Server, Iran is the SSH Client
@@ -117,7 +117,7 @@ func (m *Manager) GetStatus() Status {
 
 	ctrlPort := m.cfg.ControlPort
 	if ctrlPort == 0 {
-		ctrlPort = 3080
+		ctrlPort = config.DefaultControlPort
 	}
 
 	st := Status{

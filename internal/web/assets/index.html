@@ -1760,7 +1760,7 @@
 
           <div class="form-group">
             <label class="form-label" id="ctrl-port-label" data-i18n="ctrl_port_label">پورت کنترل بک‌هال (Control Port):</label>
-            <input type="number" class="form-input" id="ctrl-port-input" value="3080">
+            <input type="number" class="form-input" id="ctrl-port-input" value="443" min="1" max="65535">
           </div>
         </div>
 
@@ -2780,7 +2780,7 @@
 
         if (document.getElementById('metric-transport-info')) {
           if (isShadow) {
-            document.getElementById('metric-transport-info').innerText = 'استتار امنیتی SSH (Port ' + (cfg.control_port || 3080) + ')';
+            document.getElementById('metric-transport-info').innerText = 'استتار امنیتی SSH (Port ' + (cfg.control_port || 443) + ')';
           } else {
             let trName = cfg.transport || 'udp+tcp';
             if (trName === 'udp+tcp' || trName === 'tcp+udp' || trName === 'tcp') {
@@ -2864,7 +2864,7 @@
       }
 
       const transport = document.getElementById('transport-select').value;
-      const ctrlPort = parseInt(document.getElementById('ctrl-port-input').value) || 3080;
+      const ctrlPort = parseInt(document.getElementById('ctrl-port-input').value) || 443;
 
       try {
         const res = await authFetch('/api/tunnel/create', {

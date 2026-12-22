@@ -389,7 +389,7 @@ func (w *Watchdog) probePeer(cfg config.TunnelConfig) (bool, int64) {
 
 	ctrlPort := cfg.ControlPort
 	if ctrlPort <= 0 {
-		ctrlPort = 3080
+		ctrlPort = config.DefaultControlPort
 	}
 
 	targets := make([]string, 0, 4)
@@ -482,7 +482,7 @@ func measureControlLatency(cfg config.TunnelConfig) int64 {
 	target = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(target), "http://"), "https://"), "/")
 	port := cfg.ControlPort
 	if port <= 0 {
-		port = 3080
+		port = config.DefaultControlPort
 	}
 	if target == "" {
 		return -1

@@ -195,7 +195,7 @@ func (m *Manager) EnsureBinary(ctx context.Context) (string, error) {
 
 func (m *Manager) GenerateConfig(cfg config.TunnelConfig) (string, error) {
 	if cfg.ControlPort == 0 {
-		cfg.ControlPort = 3080
+		cfg.ControlPort = config.DefaultControlPort
 	}
 	rawTransport := strings.ToLower(strings.TrimSpace(cfg.Transport))
 	actualTransport := rawTransport

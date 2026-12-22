@@ -352,7 +352,11 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 		req.Transport = "udp+tcp"
 	}
 	if req.ControlPort <= 0 {
-		req.ControlPort = 3080
+		req.ControlPort = config.DefaultControlPort
+	}
+	if req.ControlPort > 65535 {
+		s.jsonResponse(w, false, "Control port must be between 1 and 65535", nil)
+		return
 	}
 	if req.ControlPort == s.cfgMgr.GetAppConfig().WebPort {
 		s.jsonResponse(w, false, "Control port must differ from the web dashboard port", nil)

@@ -10,13 +10,19 @@ import (
 	"sync"
 )
 
+// DefaultControlPort is the control-channel port used for new installs
+// and whenever no port is configured. 443 is the default because it
+// passes Iran-side filtering/QoS on non-standard ports with far lower
+// latency; users can pick any other port in the dashboard.
+const DefaultControlPort = 443
+
 type TunnelConfig struct {
 	Enabled        bool     `json:"enabled"`
 	Core           string   `json:"core"`         // "backhaul" or "shadow" (default "backhaul")
 	Mode           string   `json:"mode"`         // "reverse" or "direct"
 	Role           string   `json:"role"`         // "kharej" or "iran"
 	Transport      string   `json:"transport"`    // "udp+tcp", "tcp", "tcpmux", "ws", "wsmux"
-	ControlPort    int      `json:"control_port"` // default 3080
+	ControlPort    int      `json:"control_port"` // default DefaultControlPort (443), user-selectable
 	IranIP         string   `json:"iran_ip"`
 	KharejIP       string   `json:"kharej_ip"`
 	Token          string   `json:"token"`
@@ -74,7 +80,7 @@ func DefaultConfig() *AppConfig {
 			Mode:           "reverse",
 			Role:           "none",
 			Transport:      "udp+tcp",
-			ControlPort:    3080,
+			ControlPort:    DefaultControlPort,
 			Token:          randomHex(12),
 			Ports:          []string{},
 			PeerSyncSecret: randomHex(16),
@@ -116,7 +122,7 @@ func LoadConfig(customPath string) (*AppConfig, error) {
 		cfg.SecretKey = randomHex(16)
 	}
 	if cfg.Tunnel.ControlPort == 0 {
-		cfg.Tunnel.ControlPort = 3080
+		cfg.Tunnel.ControlPort = DefaultControlPort
 	}
 	if cfg.Tunnel.Transport == "" {
 		cfg.Tunnel.Transport = "udp+tcp"
@@ -199,7 +205,7 @@ func (m *Manager) ResetTunnel() error {
 		Mode:           "reverse",
 		Role:           "none",
 		Transport:      "tcpmux",
-		ControlPort:    3080,
+		ControlPort:    DefaultControlPort,
 		Token:          randomHex(12),
 		Ports:          []string{},
 		PeerSyncSecret: randomHex(16),
